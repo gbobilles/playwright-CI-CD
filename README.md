@@ -64,6 +64,21 @@ Open a trace: `npx playwright show-trace trace.zip`, or drag it onto https://tra
 - Full regression on `chromium`, `firefox`, `webkit`, `mobile-chrome` and `api` in parallel. One failing browser doesn't stop the others.
 - If the scheduled run fails, it opens a GitHub issue labelled `nightly-failure`, or comments on the existing open one.
 - Can also be started by hand from the Actions tab.
+- **Emails a summary after every nightly run, passed or failed**, to `gbobille@gmail.com` and `gbobille@yahoo.com`.
+  The email has a pass/fail table per project, the list of failed tests with their first error line, and a link to the run.
+
+### Email setup
+
+Add these repository **Secrets** (Settings → Secrets and variables → Actions → Secrets):
+
+| Secret | Gmail example |
+|---|---|
+| `MAIL_SERVER` | `smtp.gmail.com` |
+| `MAIL_PORT` | `465` |
+| `MAIL_USERNAME` | the sending Gmail address |
+| `MAIL_PASSWORD` | a Gmail **App password** (Google Account → Security → 2-Step Verification → App passwords), not your normal password |
+
+To change who gets the email without editing the workflow, set a repository **Variable** `NIGHTLY_EMAIL_TO` to a comma-separated list.
 - Note: GitHub turns off scheduled workflows after 60 days with no repository activity.
 
 ## Configuration

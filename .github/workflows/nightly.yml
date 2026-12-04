@@ -39,9 +39,20 @@ jobs:
         run: npx playwright install --with-deps ${{ matrix.project == 'mobile-chrome' && 'chromium' || matrix.project }}
 
       - name: Run full regression (${{ matrix.project }})
-        run: npx playwright test --project=${{ matrix.project }} --reporter=html,github,list
+        run: npx playwright test --project=${{ matrix.project }} --reporter=html,github,list,json
         env:
           PLAYWRIGHT_HTML_OPEN: never
+          PLAYWRIGHT_JSON_OUTPUT_NAME: summary/${{ matrix.project }}.json
+
+      # Small JSON result per project, always uploaded, used to build the email
+      - name: Upload result summary
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-summary-${{ matrix.project }}
+          path: summary/
+          retention-days: 7
+          if-no-files-found: ignore
 
       # ---- Artifacts only when the run failed ----
       - name: Upload HTML report
@@ -59,6 +70,52 @@ jobs:
           name: nightly-failures-${{ matrix.project }}
           path: test-results/
           retention-days: 30
+
+  email:
+    name: Email nightly results
+    needs: nightly
+    if: ${{ always() && needs.nightly.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download result summaries
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          path: summary
+          pattern: nightly-summary-*
+          merge-multiple: true
+
+      - name: Build email body
+        id: body
+        env:
+          OVERALL: ${{ needs.nightly.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          TRIGGER: ${{ github.event_name }}
+          PROJECTS: chromium,firefox,webkit,mobile-chrome,api
+        run: node scripts/build-nightly-email.js summary email.html
+
+      - name: Send email
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: ${{ secrets.MAIL_SERVER }}
+          server_port: ${{ secrets.MAIL_PORT }}
+          secure: ${{ secrets.MAIL_PORT == '465' }}
+          username: ${{ secrets.MAIL_USERNAME }}
+          password: ${{ secrets.MAIL_PASSWORD }}
+          from: Playwright Nightly <${{ secrets.MAIL_USERNAME }}>
+          to: ${{ vars.NIGHTLY_EMAIL_TO || 'gbobille@gmail.com,gbobille@yahoo.com' }}
+          subject: ${{ steps.body.outputs.subject }}
+          html_body: file://email.html
+          priority: ${{ needs.nightly.result == 'success' && 'normal' || 'high' }}
 
   notify:
     name: Report nightly failure
