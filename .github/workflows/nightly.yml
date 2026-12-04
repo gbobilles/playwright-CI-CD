@@ -1,0 +1,93 @@
+name: Nightly Regression
+
+on:
+  schedule:
+    # GitHub cron is UTC. 18:00 UTC = 02:00 Asia/Manila (UTC+8), every day.
+    - cron: '0 18 * * *'
+  workflow_dispatch: # lets you trigger the nightly run manually
+
+permissions:
+  contents: read
+  issues: write # to open an issue when the nightly build fails
+
+env:
+  BASE_URL: ${{ vars.BASE_URL || 'https://demo.playwright.dev' }}
+  API_BASE_URL: ${{ vars.API_BASE_URL || 'https://jsonplaceholder.typicode.com' }}
+
+jobs:
+  nightly:
+    name: ${{ matrix.project }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium, firefox, webkit, mobile-chrome, api]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        if: matrix.project != 'api'
+        run: npx playwright install --with-deps ${{ matrix.project == 'mobile-chrome' && 'chromium' || matrix.project }}
+
+      - name: Run full regression (${{ matrix.project }})
+        run: npx playwright test --project=${{ matrix.project }} --reporter=html,github,list
+        env:
+          PLAYWRIGHT_HTML_OPEN: never
+
+      # ---- Artifacts only when the run failed ----
+      - name: Upload HTML report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-report-${{ matrix.project }}
+          path: playwright-report/
+          retention-days: 30
+
+      - name: Upload screenshots, videos, traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-failures-${{ matrix.project }}
+          path: test-results/
+          retention-days: 30
+
+  notify:
+    name: Report nightly failure
+    needs: nightly
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open or update a GitHub issue
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const title = 'Nightly regression failed';
+            const body = `The nightly Playwright run failed on ${new Date().toISOString().slice(0, 10)}.\n\n` +
+                         `Run: ${runUrl}\n\nDownload the \`nightly-report-*\` and \`nightly-failures-*\` artifacts from that run.`;
+
+            const { data: open } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner, repo: context.repo.repo,
+              state: 'open', labels: 'nightly-failure',
+            });
+
+            if (open.length) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner, repo: context.repo.repo,
+                issue_number: open[0].number, body,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner, repo: context.repo.repo,
+                title, body, labels: ['nightly-failure'],
+              });
+            }
