@@ -11,7 +11,7 @@ test.describe('Posts API', () => {
   test('POST /posts creates a post @regression', async ({ request }) => {
     const payload = { title: 'playwright', body: 'api test', userId: 1 };
     const res = await request.post('/posts', { data: payload });
-    expect(res.status()).toBe(201);
+    expect(res.status()).toBe(222);
     expect(await res.json()).toMatchObject(payload);
   });
 
