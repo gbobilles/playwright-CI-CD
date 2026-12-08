@@ -112,7 +112,7 @@ jobs:
           username: ${{ secrets.MAIL_USERNAME }}
           password: ${{ secrets.MAIL_PASSWORD }}
           from: Playwright Nightly <${{ secrets.MAIL_USERNAME }}>
-          to: ${{ vars.NIGHTLY_EMAIL_TO || 'gbobille@gmail.com,gbobille@yahoo.com' }}
+          to: ${{ vars.NIGHTLY_EMAIL_TO || 'gbobille@gmail.com' }}
           subject: ${{ steps.body.outputs.subject }}
           html_body: file://email.html
           priority: ${{ needs.nightly.result == 'success' && 'normal' || 'high' }}
